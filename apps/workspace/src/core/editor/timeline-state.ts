@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 
 import { projectTimelineState } from '@/config/db/schema';
+import { afterDramaWrite } from '@/core/drama/schema-sync';
 import {
   normalizeTimelineDocument,
   type TimelineDocument,
@@ -115,5 +116,6 @@ export async function saveProjectTimeline({
     }
   }
 
+  await afterDramaWrite(projectId, db);
   return { document: normalized, version: nextVersion, updatedAt: now };
 }

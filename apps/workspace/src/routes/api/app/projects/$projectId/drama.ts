@@ -24,6 +24,8 @@ import {
   saveDramaDraft,
 } from '@/core/drama/persist';
 import { saveDramaWorkbenchDraft } from '@/core/drama/workbench-persist';
+import { searchDrama } from '@/core/drama/search';
+import { setMediaCloudEnabled } from '@/core/drama/schema-sync';
 import { syncDramaCanvas } from '@/core/drama/sync-canvas';
 import { getProject } from '@/core/projects/projects';
 import {
@@ -291,6 +293,28 @@ async function POST({
     });
     if (!result.ok) return Response.json({ error: result.message }, { status: result.status });
     return withLoop(params.projectId, { message: result.message });
+  }
+
+
+  if (payload.action === 'search') {
+    const query = typeof payload.query === 'string' ? payload.query : '';
+    const hits = await searchDrama({ query, projectId: params.projectId });
+    return Response.json({ hits, query });
+  }
+
+  if (payload.action === 'media-cloud') {
+    const enabled = payload.enabled === true;
+    await setMediaCloudEnabled(params.projectId, enabled);
+    const loop = await loadDramaLoopState(params.projectId);
+    return Response.json({
+      draft: loop.draft,
+      storyboards: loop.storyboards,
+      exports: loop.exports,
+      tasks: loop.tasks,
+      message: enabled
+        ? '已打开媒体上云意向。未配置对象存储凭据时，实际上传会明确失败。'
+        : '已关闭媒体上云，生成文件默认只保存在这台电脑。',
+    });
   }
 
   if (payload.action === 'save-workbench') {

@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { dramaCharacters, dramaProps, dramaScenes, dramaShots } from '@/config/db/schema';
 import { getDb } from '@/core/workspace-lib/db-adapter';
 import { loadDramaDraft, saveDramaDraft, type DramaDraft, type DramaDraftEntity } from './persist';
+import { afterDramaWrite, syncCurrentEntityMedia } from './schema-sync';
 
 type WorkbenchEntityInput = Omit<DramaDraftEntity, 'id'> & { id?: string };
 
@@ -41,6 +42,7 @@ export async function upsertDramaEntities(
             name: row.name,
             description: row.description ?? '',
             visualNotes: row.visualNotes ?? '',
+            assetId: row.assetId,
             updatedAt: now,
           })
           .where(eq(table.id, id));
@@ -51,12 +53,20 @@ export async function upsertDramaEntities(
           name: row.name || (group.kind === 'character' ? '角色' : group.kind === 'scene' ? '场景' : '道具'),
           description: row.description ?? '',
           visualNotes: row.visualNotes ?? '',
+          assetId: row.assetId,
           createdAt: now,
           updatedAt: now,
         });
       }
+      await syncCurrentEntityMedia(db, {
+        projectId,
+        entityKind: group.kind,
+        entityId: id,
+        assetId: row.assetId,
+      });
     }
   }
+  await afterDramaWrite(projectId, db);
 }
 
 export async function patchDramaShot(

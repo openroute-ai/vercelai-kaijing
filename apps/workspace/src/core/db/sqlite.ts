@@ -3,6 +3,12 @@ import { drizzle } from 'drizzle-orm/libsql';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { dramaTableStatements } from './drama-ddl';
+import {
+  backfillDramaRelations,
+  collectSchemaUpgradeStatements,
+  ensureDramaSearch,
+  schemaUpgradeIndexStatements,
+} from './schema-upgrade';
 import type { DbConfig } from './types';
 
 // SQLite/libsql singleton
@@ -64,6 +70,7 @@ export async function configureLocalSqlite(
         if (runNames.size && !runNames.has('steps_json')) {
           statements.push('ALTER TABLE drama_runs ADD COLUMN steps_json TEXT');
         }
+        statements.push(...(await collectSchemaUpgradeStatements(client)));
         for (const [table, fields] of [
           ['project_command_receipt', ['request_hash']],
           ['generation_upload_intent', ['source_card_id', 'source_context_digest']],
@@ -73,7 +80,17 @@ export async function configureLocalSqlite(
           if (existing.size) for (const field of fields) if (!existing.has(field))
             statements.push(`ALTER TABLE ${table} ADD COLUMN ${field} TEXT`);
         }
-        await client.batch(statements, 'write');
+        if (statements.length) {
+          await client.batch(statements, 'write');
+        }
+        // 新表是在上一批才创建的；第二批再补列和依赖 deleted_at 的部分唯一索引。
+        const followUp = await collectSchemaUpgradeStatements(client);
+        if (followUp.length) {
+          await client.batch(followUp, 'write');
+        }
+        await client.batch(schemaUpgradeIndexStatements, 'write');
+        await ensureDramaSearch(client);
+        await backfillDramaRelations(client);
         break;
       } catch (error) {
         if (
@@ -121,4 +138,8 @@ export async function closeSqliteDb() {
   sqliteClientInstance = null;
   await pendingDb?.catch(() => undefined);
   client?.close();
+}
+
+export function getSqliteClient() {
+  return sqliteClientInstance;
 }

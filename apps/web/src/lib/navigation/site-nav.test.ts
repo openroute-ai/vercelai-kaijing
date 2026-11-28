@@ -16,6 +16,11 @@ describe('console and settings navigation', () => {
       '/console/invitations',
       '/console/credits',
       '/console/generation-jobs',
+      '/console/prices',
+      '/console/storage',
+      '/console/invoices',
+      '/console/usage-sync',
+      '/console/audit',
     ])
     assert.ok(!consoleUrls.includes('/settings/platform-config'))
     assert.ok(settingsUrls.includes('/settings/platform-config'))

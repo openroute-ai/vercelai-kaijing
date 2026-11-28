@@ -1,4 +1,5 @@
 import { withDatabaseTransaction } from '@/core/db/transaction-context';
+import { afterDramaWrite } from '@/core/drama/schema-sync';
 
 import { randomUUID } from 'crypto';
 import { resolveProjectCover } from './project-settings';
@@ -334,6 +335,10 @@ const saveProjectSnapshotInsideTransaction = async ({
         lastOpenedAt: now,
       })
       .where(eq(project.id, projectId));
+  }
+
+  if (previousSerialized !== nextSerialized) {
+    await afterDramaWrite(projectId, db);
   }
 
   return {

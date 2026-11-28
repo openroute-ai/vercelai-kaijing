@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { parseScriptDraft, parseStoryboardDraft } from '@workspace/drama-core';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 
 import {
   dramaCharacters,
@@ -21,6 +21,12 @@ import {
 } from '@/config/db/schema';
 import { withDatabaseTransaction } from '@/core/db/transaction-context';
 import { getDb } from '@/core/workspace-lib/db-adapter';
+import {
+  afterDramaWrite,
+  ensureProjectEpisode,
+  syncCurrentEntityMedia,
+  syncShotReferences,
+} from '@/core/drama/schema-sync';
 
 export type DramaDraftShot = {
   id: string;
@@ -77,6 +83,8 @@ export type DramaDraft = {
     cloudBackupStatus: string;
     episodeStatus: 'working' | 'complete';
     completedAt?: Date | null;
+    currentEpisodeId?: string | null;
+    mediaCloudEnabled: boolean;
   };
   script: {
     id: string;
@@ -148,22 +156,22 @@ async function readDraft(db: Database, projectId: string): Promise<DramaDraft | 
     ? await db
         .select()
         .from(dramaShots)
-        .where(eq(dramaShots.storyboardId, boardRow.id))
+        .where(and(eq(dramaShots.storyboardId, boardRow.id), isNull(dramaShots.deletedAt)))
         .orderBy(asc(dramaShots.index))
     : [];
 
   const characterRows: Array<typeof dramaCharacters.$inferSelect> = await db
     .select()
     .from(dramaCharacters)
-    .where(eq(dramaCharacters.projectId, projectId));
+    .where(and(eq(dramaCharacters.projectId, projectId), isNull(dramaCharacters.deletedAt)));
   const sceneRows: Array<typeof dramaScenes.$inferSelect> = await db
     .select()
     .from(dramaScenes)
-    .where(eq(dramaScenes.projectId, projectId));
+    .where(and(eq(dramaScenes.projectId, projectId), isNull(dramaScenes.deletedAt)));
   const propRows: Array<typeof dramaProps.$inferSelect> = await db
     .select()
     .from(dramaProps)
-    .where(eq(dramaProps.projectId, projectId));
+    .where(and(eq(dramaProps.projectId, projectId), isNull(dramaProps.deletedAt)));
 
   const aspectRatio = isDramaAspectRatio(pointer?.aspectRatio)
     ? pointer.aspectRatio
@@ -178,6 +186,8 @@ async function readDraft(db: Database, projectId: string): Promise<DramaDraft | 
       cloudBackupStatus: pointer?.cloudBackupStatus || 'local',
       episodeStatus: pointer && 'episodeStatus' in pointer && pointer.episodeStatus === 'complete' ? 'complete' : 'working',
       completedAt: pointer && 'completedAt' in pointer ? (pointer.completedAt as Date | null) : null,
+      currentEpisodeId: pointer && 'currentEpisodeId' in pointer ? (pointer.currentEpisodeId as string | null) : null,
+      mediaCloudEnabled: Boolean(pointer && 'mediaCloudEnabled' in pointer && pointer.mediaCloudEnabled),
     },
     script: scriptRow
       ? {
@@ -321,7 +331,6 @@ export async function saveDramaDraft(
           .update(dramaStoryboards)
           .set({ title: storyboard.value.title, scriptId, updatedAt: now })
           .where(eq(dramaStoryboards.id, storyboardId));
-        await db.delete(dramaShots).where(eq(dramaShots.storyboardId, storyboardId));
       }
     }
     if (!storyboardId) {
@@ -336,30 +345,63 @@ export async function saveDramaDraft(
       });
     }
 
-    if (storyboard.value.shots.length > 0) {
-      const rawShots = Array.isArray((input.storyboard as { shots?: unknown[] } | null)?.shots)
-        ? ((input.storyboard as { shots: Array<Record<string, unknown>> }).shots)
-        : [];
-      await db.insert(dramaShots).values(
-        storyboard.value.shots.map((shot, index) => {
-          const raw = rawShots[index] ?? {};
-          return {
-            id: randomUUID(),
-            storyboardId: storyboardId!,
-            projectId,
-            index,
+    const rawShots = Array.isArray((input.storyboard as { shots?: unknown[] } | null)?.shots)
+      ? ((input.storyboard as { shots: Array<Record<string, unknown>> }).shots)
+      : [];
+    const existingShots: Array<typeof dramaShots.$inferSelect> = await db
+      .select()
+      .from(dramaShots)
+      .where(and(eq(dramaShots.storyboardId, storyboardId), isNull(dramaShots.deletedAt)));
+    const byIndex = new Map(existingShots.map((shot: typeof dramaShots.$inferSelect) => [shot.index, shot]));
+    const kept = new Set<string>();
+    for (const [index, shot] of storyboard.value.shots.entries()) {
+      const raw = rawShots[index] ?? {};
+      const refs = Array.isArray(raw.referenceAssetIds) ? raw.referenceAssetIds.filter((item): item is string => typeof item === 'string') : [];
+      const current = byIndex.get(index);
+      const shotId = current?.id ?? randomUUID();
+      kept.add(shotId);
+      const imageAssetId = typeof raw.imageAssetId === 'string' ? raw.imageAssetId : current?.imageAssetId ?? null;
+      const videoAssetId = typeof raw.videoAssetId === 'string' ? raw.videoAssetId : current?.videoAssetId ?? null;
+      const audioAssetId = typeof raw.audioAssetId === 'string' ? raw.audioAssetId : current?.audioAssetId ?? null;
+      if (current) {
+        await db
+          .update(dramaShots)
+          .set({
             description: shot.description,
             dialogue: shot.dialogue,
             durationMs: shot.durationMs,
-            referenceAssetIds: Array.isArray(raw.referenceAssetIds) ? raw.referenceAssetIds : [],
-            imagePrompt: typeof raw.imagePrompt === 'string' ? raw.imagePrompt : null,
-            videoPrompt: typeof raw.videoPrompt === 'string' ? raw.videoPrompt : null,
-            status: 'draft',
-            createdAt: now,
+            referenceAssetIds: refs,
+            imagePrompt: typeof raw.imagePrompt === 'string' ? raw.imagePrompt : current.imagePrompt,
+            videoPrompt: typeof raw.videoPrompt === 'string' ? raw.videoPrompt : current.videoPrompt,
+            imageAssetId,
+            videoAssetId,
+            audioAssetId,
             updatedAt: now,
-          };
-        })
-      );
+          })
+          .where(eq(dramaShots.id, shotId));
+      } else {
+        await db.insert(dramaShots).values({
+          id: shotId,
+          storyboardId,
+          projectId,
+          index,
+          description: shot.description,
+          dialogue: shot.dialogue,
+          durationMs: shot.durationMs,
+          referenceAssetIds: refs,
+          imagePrompt: typeof raw.imagePrompt === 'string' ? raw.imagePrompt : null,
+          videoPrompt: typeof raw.videoPrompt === 'string' ? raw.videoPrompt : null,
+          status: 'draft',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      await syncShotReferences(db, shotId, refs);
+    }
+    for (const shot of existingShots) {
+      if (!kept.has(shot.id)) {
+        await db.update(dramaShots).set({ deletedAt: now, updatedAt: now }).where(eq(dramaShots.id, shot.id));
+      }
     }
 
     const quality =
@@ -394,6 +436,20 @@ export async function saveDramaDraft(
         updatedAt: now,
       });
     }
+
+    const latestPointer = await db
+      .select()
+      .from(dramaProjects)
+      .where(eq(dramaProjects.projectId, projectId))
+      .limit(1);
+    const episodeId = await ensureProjectEpisode(db, projectId, latestPointer[0] ?? null);
+    if (scriptId) {
+      await db.update(dramaScripts).set({ episodeId }).where(eq(dramaScripts.id, scriptId));
+    }
+    if (storyboardId) {
+      await db.update(dramaStoryboards).set({ episodeId }).where(eq(dramaStoryboards.id, storyboardId));
+    }
+    await afterDramaWrite(projectId, db);
 
     const draft = await readDraft(db, projectId);
     if (!draft) return { ok: false, status: 404, issues: ['找不到项目'] };
@@ -460,6 +516,8 @@ export async function ensureDramaSettings(
       });
     }
 
+    await ensureProjectEpisode(db, projectId, (await db.select().from(dramaProjects).where(eq(dramaProjects.projectId, projectId)).limit(1))[0] ?? null);
+    await afterDramaWrite(projectId, db);
     const draft = await readDraft(db, projectId);
     if (!draft) return { ok: false, status: 404, issues: ['找不到项目'] };
     return { ok: true, draft };

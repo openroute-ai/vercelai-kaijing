@@ -29,6 +29,13 @@
       "when": 1795865000000,
       "tag": "0003_generation_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0004_kaijing_billing_admin",
+      "breakpoints": true
     }
   ]
 }

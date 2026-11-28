@@ -15,6 +15,7 @@ function draft(partial: Partial<DramaDraft> = {}): DramaDraft {
       aspectRatioLocked: true,
       cloudBackupStatus: 'local',
       episodeStatus: 'working',
+      mediaCloudEnabled: false,
     },
     script: {
       id: 'script-1',

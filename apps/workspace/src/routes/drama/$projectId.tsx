@@ -44,6 +44,8 @@ type Draft = {
     cloudBackupStatus: string;
     episodeStatus?: 'working' | 'complete';
     completedAt?: string | Date | null;
+    currentEpisodeId?: string | null;
+    mediaCloudEnabled?: boolean;
   };
   script: {
     title: string;
@@ -79,6 +81,9 @@ function DramaEditorPage() {
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
   const [locked, setLocked] = useState(false);
   const [backup, setBackup] = useState('local');
+  const [mediaCloudEnabled, setMediaCloudEnabled] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<Array<{ sourceKind: string; sourceId: string; title: string; snippet: string }>>([]);
   const [revision, setRevision] = useState<number | null>(null);
   const [status, setStatus] = useState('正在读取本机稿…');
   const [missing, setMissing] = useState(false);
@@ -109,6 +114,7 @@ function DramaEditorPage() {
       setAspectRatio(draft.settings.aspectRatio || '9:16');
       setLocked(draft.settings.aspectRatioLocked);
       setBackup(draft.settings.cloudBackupStatus || 'local');
+      setMediaCloudEnabled(Boolean(draft.settings.mediaCloudEnabled));
       setEpisodeStatus(draft.settings.episodeStatus === 'complete' ? 'complete' : 'working');
     }
     if (draft.script) {
@@ -471,6 +477,34 @@ function DramaEditorPage() {
             <span className="text-xs text-white/45">第一次保存后将锁定画面比例</span>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void (async () => {
+                  try {
+                    const data = await apiJsonPost<{ hits?: Array<{ sourceKind: string; sourceId: string; title: string; snippet: string }> }>(
+                      `/api/app/projects/${projectId}/drama`,
+                      { action: 'search', query: searchQuery }
+                    );
+                    setSearchHits(data.hits ?? []);
+                    setStatus(data.hits?.length ? `找到 ${data.hits.length} 条本机结果` : '没有匹配的本机内容');
+                  } catch (error) {
+                    setStatus(error instanceof Error ? error.message : '搜索失败');
+                  }
+                })();
+              }}
+            >
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="搜索本机剧本、资产、对白"
+                className="h-8 w-44 bg-black/20 text-xs sm:w-56"
+              />
+              <Button type="submit" size="sm" variant="outline">
+                搜索
+              </Button>
+            </form>
             <Button type="button" size="sm" variant="outline" onClick={() => setTaskOpen(true)}>
               任务{tasks.some((item) => item.status === 'running' || item.status === 'failed') ? ' · 有更新' : ''}
             </Button>
@@ -507,6 +541,19 @@ function DramaEditorPage() {
             已登录，积分 {formatCredits(session.balance)}。生成走开镜薄云，不必先选厂商模型。
           </p>
         )}
+
+        {searchHits.length ? (
+          <div className="border-b border-white/10 px-4 py-2 text-xs sm:px-6">
+            <p className="text-white/55">本机搜索结果</p>
+            <ul className="mt-1 grid gap-1 sm:grid-cols-2">
+              {searchHits.map((hit) => (
+                <li key={`${hit.sourceKind}-${hit.sourceId}`} className="truncate text-white/80">
+                  <span className="text-white/45">{hit.sourceKind}</span> · {hit.title || hit.snippet || hit.sourceId}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="flex min-h-0 flex-1">
           <DramaStageNav
@@ -854,6 +901,18 @@ function DramaEditorPage() {
                   预约云备份（占位）
                 </button>
                 <span>云端备份：{backup === 'queued' ? '已记下占位意向' : '默认只保存在这台电脑'}</span>
+                <label className="flex items-center gap-2 text-white/70">
+                  <input
+                    type="checkbox"
+                    checked={mediaCloudEnabled}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setMediaCloudEnabled(enabled);
+                      void runAction('media-cloud', { enabled });
+                    }}
+                  />
+                  允许把生成媒体上传到云存储（默认关闭）
+                </label>
               </div>
               <ProjectPackageBar projectId={projectId} />
             </div>

@@ -1,6 +1,9 @@
 'use client'
 
+import { useState } from 'react'
 import { trpc } from '@/lib/trpc/client'
+import { Button } from '@workspace/ui/components/button'
+import { Input } from '@workspace/ui/components/input'
 import { formatOpsTime } from '@/lib/console/format-time'
 import {
   Table,
@@ -14,6 +17,15 @@ import {
 export default function CreditsPage() {
   const accounts = trpc.credits.listAccounts.useQuery({ page: 1, pageSize: 20 })
   const ledger = trpc.credits.listLedger.useQuery({ page: 1, pageSize: 20 })
+  const adjust = trpc.billingAdmin.adjustCredits.useMutation({
+    onSuccess: () => {
+      void accounts.refetch()
+      void ledger.refetch()
+    },
+  })
+  const [userId, setUserId] = useState('')
+  const [delta, setDelta] = useState('')
+  const [note, setNote] = useState('运营手工调整')
 
   return (
     <div className="space-y-8">
@@ -23,6 +35,34 @@ export default function CreditsPage() {
           账户余额和流水。M0 没有充值、预扣或支付，表为空是正常状态。
         </p>
       </div>
+
+      <section className="space-y-2 rounded-md border p-4">
+        <h3 className="text-sm font-medium">欢迎礼包 / 积分调整</h3>
+        <p className="text-muted-foreground text-sm">正数发放，负数扣减。会写入流水和审计日志，不会经过支付通道。</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="space-y-1 text-xs">
+            用户 ID
+            <Input className="h-8 w-56" value={userId} onChange={(event) => setUserId(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs">
+            变动
+            <Input className="h-8 w-28" value={delta} onChange={(event) => setDelta(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs">
+            说明
+            <Input className="h-8 w-48" value={note} onChange={(event) => setNote(event.target.value)} />
+          </label>
+          <Button
+            size="sm"
+            disabled={!userId || !delta || adjust.isPending}
+            onClick={() => adjust.mutate({ userId, delta, note })}
+          >
+            提交调整
+          </Button>
+        </div>
+        {adjust.error ? <p className="text-destructive text-sm">{adjust.error.message}</p> : null}
+        {adjust.data ? <p className="text-sm">已调整，余额 {adjust.data.balance}</p> : null}
+      </section>
 
       <section className="space-y-2">
         <h3 className="text-sm font-medium">账户（{accounts.data?.total ?? '…'}）</h3>

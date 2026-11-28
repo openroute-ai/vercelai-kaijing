@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
-  "description": "开镜 Postgres schema：账户、权限，以及积分与生成任务元数据。",
+  "description": "\u5f00\u955c Postgres schema\uff1a\u8d26\u6237\u3001\u6743\u9650\uff0c\u4ee5\u53ca\u79ef\u5206\u4e0e\u751f\u6210\u4efb\u52a1\u5143\u6570\u636e\u3002",
   "scripts": {
     "build": "tsdown",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
@@ -14,7 +14,8 @@
     "db:seed:admin": "tsx src/scripts/platform-admin-init.ts",
     "lint": "eslint",
     "format": "prettier --write \"**/*.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^3.3.0",

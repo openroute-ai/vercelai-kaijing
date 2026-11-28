@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import {
   dramaEpisodeExports,
@@ -10,6 +10,7 @@ import {
   dramaTasks,
 } from '@/config/db/schema';
 import { getDb } from '@/core/workspace-lib/db-adapter';
+import { afterDramaWrite } from './schema-sync';
 
 import { loadDramaDraft, type DramaDraft } from './persist';
 
@@ -51,7 +52,7 @@ export async function listDramaStoryboards(projectId: string): Promise<DramaStor
   const rows = await db
     .select()
     .from(dramaStoryboards)
-    .where(eq(dramaStoryboards.projectId, projectId))
+    .where(and(eq(dramaStoryboards.projectId, projectId), isNull(dramaStoryboards.deletedAt)))
     .orderBy(desc(dramaStoryboards.createdAt));
   return rows.map((row: typeof dramaStoryboards.$inferSelect) => ({
     id: row.id,
@@ -112,6 +113,7 @@ export async function recordDramaExport(input: {
     shotIdsJson: JSON.stringify(input.shotIds ?? []),
     createdAt: new Date(),
   });
+  await afterDramaWrite(input.projectId, db);
   return id;
 }
 
@@ -120,7 +122,7 @@ export async function listDramaExports(projectId: string): Promise<DramaExportRe
   const rows = await db
     .select()
     .from(dramaEpisodeExports)
-    .where(eq(dramaEpisodeExports.projectId, projectId))
+    .where(and(eq(dramaEpisodeExports.projectId, projectId), isNull(dramaEpisodeExports.deletedAt)))
     .orderBy(desc(dramaEpisodeExports.createdAt));
   return rows.map((row: typeof dramaEpisodeExports.$inferSelect) => {
     let shotIds: string[] = [];

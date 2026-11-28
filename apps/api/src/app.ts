@@ -17,6 +17,7 @@ import hello from "./routes/hello"
 import generations from "./routes/generations"
 import cloudAuth from "./routes/cloud-auth"
 import director from "./routes/director"
+import { handleTrpcRequest } from "./trpc"
 
 const app = new Hono()
 const apiV1 = new OpenAPIHono()
@@ -24,7 +25,7 @@ const hasExplicitOrigins = env.BETTER_AUTH_TRUSTED_ORIGINS.length > 0
 
 app.use("*", async (c, next) => {
   const path = c.req.path
-  if (path.startsWith("/api/v1/generations") || path.startsWith("/api/v1/director")) {
+  if (path.startsWith("/api/v1/generations") || path.startsWith("/api/v1/director") || path.startsWith("/trpc")) {
     return timeout(120_000)(c, next)
   }
   return timeout(5000)(c, next)
@@ -49,6 +50,14 @@ app.use(
 
 app.use(
   "/api/v1/*",
+  cors({
+    origin: hasExplicitOrigins ? env.BETTER_AUTH_TRUSTED_ORIGINS : "*",
+    credentials: hasExplicitOrigins,
+  })
+)
+
+app.use(
+  "/trpc/*",
   cors({
     origin: hasExplicitOrigins ? env.BETTER_AUTH_TRUSTED_ORIGINS : "*",
     credentials: hasExplicitOrigins,
@@ -80,5 +89,7 @@ apiV1.doc("/open-api", {
 })
 
 app.route("/api/v1", apiV1)
+
+app.all("/trpc/*", (c) => handleTrpcRequest(c.req.raw))
 
 export default app

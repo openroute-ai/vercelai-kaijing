@@ -9,7 +9,11 @@ type CommandDatabase = ReturnType<typeof drizzle>;
 // Service reads and writes share this connection; unrelated readers keep the root connection.
 const scope = new AsyncLocalStorage<CommandDatabase>();
 let queue: Promise<unknown> = Promise.resolve();
+const afterCommitHooks: Array<() => Promise<void> | void> = [];
 export const currentDatabaseTransaction = () => scope.getStore();
+export function onDatabaseTransactionCommitted(hook: () => Promise<void> | void) {
+  afterCommitHooks.push(hook);
+}
 
 export function withDatabaseTransaction<T>(run: (tx: CommandDatabase) => Promise<T>): Promise<T> {
   const existing = scope.getStore();
@@ -35,6 +39,7 @@ export function withDatabaseTransaction<T>(run: (tx: CommandDatabase) => Promise
       try {
         const result = await scope.run(database, () => run(database));
         await client.executeMultiple('COMMIT');
+        for (const hook of afterCommitHooks) await hook();
         return result;
       } catch (error) {
         await client.executeMultiple('ROLLBACK');

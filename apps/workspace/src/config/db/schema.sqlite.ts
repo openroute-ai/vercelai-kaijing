@@ -79,6 +79,9 @@ export const userAsset = sqliteTable(
       { onDelete: 'set null' }
     ),
     metadata: jsonText('metadata'),
+    cloudMediaId: text('cloud_media_id'),
+    storageState: text('storage_state').notNull().default('local_only'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -399,6 +402,9 @@ export const dramaProjects = sqliteTable('drama_projects', {
   cloudBackupStatus: text('cloud_backup_status').notNull().default('local'),
   episodeStatus: text('episode_status').notNull().default('working'),
   completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
+  currentEpisodeId: text('current_episode_id'),
+  mediaCloudEnabled: integer('media_cloud_enabled').notNull().default(0),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   updatedAt: dramaTimestamp,
 });
 
@@ -414,6 +420,10 @@ export const dramaScripts = sqliteTable(
     sourceText: text('source_text').notNull().default(''),
     body: text('body').notNull().default(''),
     revision: integer('revision').notNull().default(1),
+    episodeId: text('episode_id'),
+    parentScriptId: text('parent_script_id'),
+    kind: text('kind').notNull().default('source'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -433,6 +443,9 @@ export const dramaCharacters = sqliteTable('drama_characters', {
   description: text('description').notNull().default(''),
   visualNotes: text('visual_notes').notNull().default(''),
   assetId: text('asset_id'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  currentMediaId: text('current_media_id'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .default(sqliteNowMs)
     .notNull(),
@@ -450,6 +463,9 @@ export const dramaScenes = sqliteTable('drama_scenes', {
   description: text('description').notNull().default(''),
   visualNotes: text('visual_notes').notNull().default(''),
   assetId: text('asset_id'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  currentMediaId: text('current_media_id'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .default(sqliteNowMs)
     .notNull(),
@@ -467,6 +483,9 @@ export const dramaProps = sqliteTable('drama_props', {
   description: text('description').notNull().default(''),
   visualNotes: text('visual_notes').notNull().default(''),
   assetId: text('asset_id'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  currentMediaId: text('current_media_id'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .default(sqliteNowMs)
     .notNull(),
@@ -484,6 +503,10 @@ export const dramaStoryboards = sqliteTable('drama_storyboards', {
     onDelete: 'set null',
   }),
   title: text('title').notNull().default(''),
+  episodeId: text('episode_id'),
+  versionNo: integer('version_no').notNull().default(1),
+  note: text('note'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .default(sqliteNowMs)
     .notNull(),
@@ -515,6 +538,7 @@ export const dramaShots = sqliteTable(
     audioAssetId: text('audio_asset_id'),
     errorMessage: text('error_message'),
     cloudJobId: text('cloud_job_id'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -536,6 +560,8 @@ export const dramaRuns = sqliteTable('drama_runs', {
   cursor: text('cursor'),
   errorMessage: text('error_message'),
   stepsJson: text('steps_json'),
+  episodeId: text('episode_id'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .default(sqliteNowMs)
     .notNull(),
@@ -568,6 +594,13 @@ export const dramaEpisodeExports = sqliteTable(
     assetId: text('asset_id').notNull(),
     publicUrl: text('public_url'),
     shotIdsJson: text('shot_ids_json'),
+    episodeId: text('episode_id'),
+    durationMs: integer('duration_ms'),
+    sizeBytes: integer('size_bytes'),
+    sha256: text('sha256'),
+    timelineVersion: integer('timeline_version'),
+    format: text('format'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -588,6 +621,11 @@ export const dramaTasks = sqliteTable(
     errorMessage: text('error_message'),
     targetKind: text('target_kind'),
     targetId: text('target_id'),
+    episodeId: text('episode_id'),
+    cloudJobId: text('cloud_job_id'),
+    startedAt: integer('started_at', { mode: 'timestamp_ms' }),
+    finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -596,4 +634,139 @@ export const dramaTasks = sqliteTable(
       .notNull(),
   },
   (table) => [index('drama_tasks_project_idx').on(table.projectId)]
+);
+
+
+export const dramaEpisodes = sqliteTable('drama_episodes', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => project.id, { onDelete: 'cascade' }),
+  title: text('title').notNull().default('第 1 集'),
+  episodeNo: integer('episode_no').notNull().default(1),
+  status: text('status').notNull().default('working'),
+  currentScriptId: text('current_script_id'),
+  currentStoryboardId: text('current_storyboard_id'),
+  completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .default(sqliteNowMs)
+    .notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .default(sqliteNowMs)
+    .notNull(),
+});
+
+export const dramaEntityMedia = sqliteTable('drama_entity_media', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => project.id, { onDelete: 'cascade' }),
+  entityKind: text('entity_kind').notNull(),
+  entityId: text('entity_id').notNull(),
+  assetId: text('asset_id'),
+  variant: text('variant').notNull().default('default'),
+  source: text('source').notNull().default('generate'),
+  isCurrent: integer('is_current').notNull().default(1),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .default(sqliteNowMs)
+    .notNull(),
+});
+
+export const dramaShotReferences = sqliteTable('drama_shot_references', {
+  id: text('id').primaryKey(),
+  shotId: text('shot_id')
+    .notNull()
+    .references(() => dramaShots.id, { onDelete: 'cascade' }),
+  entityKind: text('entity_kind').notNull(),
+  entityId: text('entity_id').notNull(),
+  assetId: text('asset_id'),
+  mentionText: text('mention_text'),
+  sortNo: integer('sort_no').notNull().default(0),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+});
+
+export const dramaExportShots = sqliteTable('drama_export_shots', {
+  id: text('id').primaryKey(),
+  exportId: text('export_id')
+    .notNull()
+    .references(() => dramaEpisodeExports.id, { onDelete: 'cascade' }),
+  shotId: text('shot_id').notNull(),
+  sortNo: integer('sort_no').notNull().default(0),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+});
+
+export const projectBackupPointers = sqliteTable('project_backup_pointers', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => project.id, { onDelete: 'cascade' }),
+  cloudBackupId: text('cloud_backup_id'),
+  revision: integer('revision').notNull().default(1),
+  status: text('status').notNull().default('placeholder'),
+  lastSyncedAt: integer('last_synced_at', { mode: 'timestamp_ms' }),
+  checksum: text('checksum'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+});
+
+export const projectPackageRecords = sqliteTable('project_package_records', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => project.id, { onDelete: 'cascade' }),
+  direction: text('direction').notNull(),
+  schemaVersion: integer('schema_version').notNull().default(1),
+  assetId: text('asset_id'),
+  deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .default(sqliteNowMs)
+    .notNull(),
+});
+
+export const projectImportMaps = sqliteTable('project_import_maps', {
+  id: text('id').primaryKey(),
+  importId: text('import_id').notNull(),
+  entityKind: text('entity_kind').notNull(),
+  sourceId: text('source_id').notNull(),
+  targetId: text('target_id').notNull(),
+});
+
+export const canvasCardIndex = sqliteTable(
+  'canvas_card_index',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    cardId: text('card_id').notNull(),
+    kind: text('kind'),
+    title: text('title'),
+    promptText: text('prompt_text'),
+    assetId: text('asset_id'),
+    entityKind: text('entity_kind'),
+    entityId: text('entity_id'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [index('canvas_card_index_project_idx').on(table.projectId)]
+);
+
+export const timelineClipIndex = sqliteTable(
+  'timeline_clip_index',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    clipId: text('clip_id').notNull(),
+    trackId: text('track_id'),
+    trackKind: text('track_kind'),
+    name: text('name'),
+    captionText: text('caption_text'),
+    assetId: text('asset_id'),
+    startMs: integer('start_ms'),
+    durationMs: integer('duration_ms'),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [index('timeline_clip_index_project_idx').on(table.projectId)]
 );
